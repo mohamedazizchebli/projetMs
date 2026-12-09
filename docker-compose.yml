@@ -1,0 +1,86 @@
+
+name: microservices-sesame
+
+services:
+
+  # ---------- 1. Eureka Server : démarre en premier ----------
+  discovery-service:
+    build: ./discovery_service
+    image: sesame/discovery-service
+    container_name: discovery-service
+    ports:
+      - "8761:8761"
+    networks: [microservices-net]
+    # "healthy" = l'API Actuator répond : les autres services attendent ce signal
+    # (le HEALTHCHECK est défini dans le Dockerfile)
+
+  # ---------- 2. candidat-service : MÊME image, 2 instances ----------
+  candidat-service-1:
+    build: ./msgestioncandidats
+    image: sesame/candidat-service         # image construite une seule fois
+    container_name: candidat-service-1
+    environment:
+      SERVER_PORT: 8081                    # surcharge server.port
+      # --- démo répartition de charge uniquement : permet de voir quelle instance répond
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,env
+      MANAGEMENT_ENDPOINT_ENV_SHOWVALUES: ALWAYS
+    ports:
+      - "8081:8081"
+    depends_on:
+      discovery-service:
+        condition: service_healthy         # attend Eureka prêt
+    networks: [microservices-net]
+
+  candidat-service-2:
+    build: ./msgestioncandidats            # même contexte => même image (build en cache, instantané)
+    image: sesame/candidat-service         # même tag que l'instance 1
+    container_name: candidat-service-2
+    environment:
+      SERVER_PORT: 8082
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,info,env
+      MANAGEMENT_ENDPOINT_ENV_SHOWVALUES: ALWAYS
+    ports:
+      - "8082:8082"
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+    networks: [microservices-net]
+
+  # ---------- 3. ms-reservation-service (appelle candidat-service via OpenFeign) ----------
+  ms-reservation-service:
+    build: ./msgestionreservation
+    image: sesame/ms-reservation-service
+    container_name: ms-reservation-service
+    ports:
+      - "8083:8083"
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      candidat-service-1:
+        condition: service_healthy
+      candidat-service-2:
+        condition: service_healthy
+    networks: [microservices-net]
+
+  # ---------- 4. API Gateway : point d'entrée unique ----------
+  api-gateway:
+    build: ./Gateway
+    image: sesame/api-gateway
+    container_name: api-gateway
+    ports:
+      - "9000:9000"
+    depends_on:
+      discovery-service:
+        condition: service_healthy
+      candidat-service-1:
+        condition: service_healthy
+      candidat-service-2:
+        condition: service_healthy
+      ms-reservation-service:
+        condition: service_healthy
+    networks: [microservices-net]
+
+# ---------- Réseau commun : résolution DNS par nom de conteneur ----------
+networks:
+  microservices-net:
+    driver: bridge

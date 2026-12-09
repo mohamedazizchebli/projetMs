@@ -1,0 +1,3 @@
+### Create reservation
+
+POST http://localhost:8083/reservations?studentId=1&yearUniv=2026-2027&startDate=2026-10-10&endDate=2026-10-20
